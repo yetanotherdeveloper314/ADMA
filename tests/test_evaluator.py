@@ -438,3 +438,32 @@ def test_compute_size_metrics_missed_small_box(tmp_path):
     assert result["small"]["ground_truth"] == 1
     assert result["small"]["AP50"] == 0.0
     assert result["small"]["AP50-95"] == 0.0
+
+
+def test_exact_count_share_uses_confidence_threshold_and_includes_empty_images(tmp_path):
+    dataset = make_dataset(
+        [
+            gt(0, BOX_A, image_id="img1"),
+            gt(1, BOX_B, image_id="img1"),
+            gt(0, BOX_A, image_id="img3"),
+        ],
+        tmp_path,
+        image_ids=("img1", "img2", "img3"),
+    )
+    predictions = [
+        pred(0, BOX_A, 0.9, image_id="img1"),
+        pred(1, BOX_B, 0.1, image_id="img1"),  # Below the operating threshold.
+        pred(0, BOX_A, 0.9, image_id="img3"),
+        pred(1, BOX_B, 0.8, image_id="img3"),
+    ]
+
+    report = evaluate(dataset, predictions, conf_threshold=0.25)
+
+    # img2 is a true negative for counting (0 GT and 0 predictions).
+    assert report.exact_count_matches == 1
+    assert report.exact_count_share == pytest.approx(1 / 3)
+    assert report.to_dict()["exact_count"] == {
+        "images": 3,
+        "exact_matches": 1,
+        "share": pytest.approx(1 / 3),
+    }
