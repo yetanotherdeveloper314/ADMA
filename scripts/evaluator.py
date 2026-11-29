@@ -124,7 +124,9 @@ def main(argv: list[str] | None = None) -> dict[str, Path]:
     )
     parser.add_argument("--imgsz", type=int, default=TRAIN_IMAGE_SIZE, help="Inference size")
     parser.add_argument(
-        "--family", choices=["yolov8", "yolo11", "rtdetr"], default="yolov8",
+        "--family",
+        choices=["yolov8", "yolo11", "rtdetr"],
+        default="yolov8",
         help="Ultralytics model family (required for RT-DETR weights)",
     )
     parser.add_argument("--device", help="Inference device, e.g. cpu, 0, mps")
@@ -170,7 +172,11 @@ def main(argv: list[str] | None = None) -> dict[str, Path]:
     latency = None
     if args.model:
         predictor = UltralyticsPredictor(
-            model_path, imgsz=args.imgsz, max_det=args.max_det, device=args.device, family=args.family
+            model_path,
+            imgsz=args.imgsz,
+            max_det=args.max_det,
+            device=args.device,
+            family=args.family,
         )
         predictions, latency = predict_with(predictor, dataset, class_map, progress=print_progress)
     elif args.pred_labels:

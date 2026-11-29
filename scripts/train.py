@@ -309,8 +309,10 @@ def train(
     print("  MILITARY ASSET DETECTION -- TRAINING")
     print("=" * 60)
     model_label = (
-        f"RT-DETR-{model_size.upper()}" if family == "rtdetr"
-        else f"YOLO11{model_size}" if family == "yolo11"
+        f"RT-DETR-{model_size.upper()}"
+        if family == "rtdetr"
+        else f"YOLO11{model_size}"
+        if family == "yolo11"
         else f"YOLOv8{model_size}"
     )
     base_model = f"rtdetr-{model_size}.pt" if family == "rtdetr" else f"{family}{model_size}.pt"
@@ -393,7 +395,9 @@ def train(
         training_seconds = time.perf_counter() - training_started
         active_run = mlflow.active_run() if mlflow is not None else None
         if active_run is not None:
-            mlflow_run_id = getattr(getattr(active_run, "info", None), "run_id", None) or mlflow_run_id
+            mlflow_run_id = (
+                getattr(getattr(active_run, "info", None), "run_id", None) or mlflow_run_id
+            )
             mlflow.log_params({"training_seconds": round(training_seconds, 3)})
 
         run_best = _find_best_pt(RUNS_DIR, output_name)
@@ -406,7 +410,8 @@ def train(
         results_csv = run_best.parent.parent / "results.csv"
         epochs_completed = (
             max(0, len(results_csv.read_text(encoding="utf-8").splitlines()) - 1)
-            if results_csv.is_file() else None
+            if results_csv.is_file()
+            else None
         )
         training_summary = {
             "family": family,
@@ -472,7 +477,9 @@ def train(
     print("=" * 60)
     print(f"  Model saved to    : {dest.resolve()}")
     print(f"  Training time     : {training_seconds:.1f} seconds")
-    print(f"  Epochs completed  : {epochs_completed if epochs_completed is not None else 'unknown'}")
+    print(
+        f"  Epochs completed  : {epochs_completed if epochs_completed is not None else 'unknown'}"
+    )
     print(f"  MLflow run ID     : {mlflow_run_id or 'unavailable'}")
     print(f"  Training summary  : {summary_path.resolve()}")
     print(f"  Training plots at : {run_best.parent.parent.resolve()}")
@@ -510,7 +517,9 @@ if __name__ == "__main__":
 
     parser.add_argument("--name", help="Custom model output name")
     parser.add_argument(
-        "--family", choices=["yolov8", "yolo11", "rtdetr"], default="yolov8",
+        "--family",
+        choices=["yolov8", "yolo11", "rtdetr"],
+        default="yolov8",
         help="Detector family (default: yolov8; RT-DETR supports size l in this benchmark)",
     )
     parser.add_argument("--epochs", type=int, default=TRAIN_EPOCHS)
