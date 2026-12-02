@@ -38,10 +38,26 @@ DEFAULT_MAX_PIXELS = 28 * 28 * 1280
 DEFAULT_MAX_OUTPUT_TOKENS = 2048
 
 PROMPT = (
-    "Find every military vehicle in this image. Use only these labels: {labels}. "
-    'Reply with JSON only: a list like [{{"bbox_2d": [x1, y1, x2, y2], "label": "tank"}}] '
-    "Use coordinates from 0 to 1000 for both axes: [0, 0] is top-left and [1000, 1000] is bottom-right. "
-    "Reply [] if there are none."
+    "Detect every visible instance of every military asset in this image. "
+    "The permitted dataset labels are: {labels}. "
+    "This task is not limited to vehicles. Include aircraft, helicopters, drones, "
+    "military trucks, tanks, missiles, missile launchers, and warships. "
+    "Inspect the entire image, including the foreground, background, edges, "
+    "and distant areas. "
+    "Return one separate bounding box for each individual object. "
+    "If multiple instances are visible, include every identifiable instance. "
+    "Never combine multiple objects into one box or draw one box around an entire group or scene. "
+    "Do not stop after detecting the first object. Do not duplicate the same object. "
+    "Use only the exact class names from the permitted dataset labels. "
+    "A missile is the projectile itself; a missile_launcher is the equipment or platform "
+    "used to launch missiles. "
+    "Use a tight bounding box around each object's visible extent, avoiding unnecessary background. "
+    "Return JSON only, as a list using this schema: "
+    '[{{"bbox_2d": [x1, y1, x2, y2], "label": "tank"}}]. '
+    "Coordinates must range from 0 to 1000 for both axes, "
+    "where [0, 0] is the top-left and [1000, 1000] is the bottom-right. "
+    "Ensure x1 is less than x2 and y1 is less than y2. "
+    "Return [] only if none of the listed classes are visible."
 )
 
 
