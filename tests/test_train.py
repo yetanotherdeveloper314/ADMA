@@ -135,6 +135,11 @@ def test_train_logs_metadata_evaluates_checkpoint_and_closes_mlflow(tmp_path, mo
         "data_yaml": str(data_yaml.resolve()),
         "seed": 123,
         "git_commit": "abc123",
+        "family": "yolov8",
+        "model_size": "m",
+        "model_weights": "yolov8m.pt",
+        "deterministic": True,
+        "amp": True,
     }
     assert evaluator_command[evaluator_command.index("--data") + 1] == str(data_yaml.resolve())
     assert evaluator_command[evaluator_command.index("--model") + 1] == str(run_best.resolve())
@@ -156,3 +161,27 @@ def test_train_closes_mlflow_when_evaluator_fails(tmp_path, monkeypatch):
         train.train(data_yaml, "experiment")
 
     assert events[-1] == ("end_run",)
+
+
+def test_train_rtdetr_uses_rtdetr_weights_and_safe_training_flags(tmp_path, monkeypatch):
+    events, data_yaml, _ = _prepare_training(tmp_path, monkeypatch)
+    monkeypatch.setattr(train, "RTDETR", train.YOLO)
+
+    result = train.train(data_yaml, "rtdetr_l", model_size="l", family="rtdetr")
+
+    model_event = next(value for key, value in events if key == "model")
+    train_call = next(value for key, value in events if key == "train")
+    evaluator_command = next(value for key, value in events if key == "evaluator")
+    assert model_event == "rtdetr-l.pt"
+    assert train_call["deterministic"] is False
+    assert train_call["amp"] is False
+    assert evaluator_command[evaluator_command.index("--family") + 1] == "rtdetr"
+    summary = result.parent / "training_summary.json"
+    assert summary.is_file()
+    assert '"family": "rtdetr"' in summary.read_text()
+
+
+def test_train_rejects_non_large_rtdetr_size(tmp_path, monkeypatch):
+    events, data_yaml, _ = _prepare_training(tmp_path, monkeypatch)
+    with pytest.raises(ValueError, match="RT-DETR-L only"):
+        train.train(data_yaml, "bad_rtdetr", model_size="m", family="rtdetr")
