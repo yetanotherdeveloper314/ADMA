@@ -123,12 +123,28 @@ def main(argv: list[str] | None = None) -> dict[str, Path]:
         help=f"Predictions kept per image (default: {DEFAULT_MAX_DET})",
     )
     parser.add_argument("--imgsz", type=int, default=TRAIN_IMAGE_SIZE, help="Inference size")
+    parser.add_argument(
+        "--family",
+        choices=["yolov8", "yolo11", "rtdetr"],
+        default="yolov8",
+        help="Ultralytics model family (required for RT-DETR weights)",
+    )
     parser.add_argument("--device", help="Inference device, e.g. cpu, 0, mps")
     parser.add_argument("--output-dir", help="Report directory (default: runs/eval/<source name>)")
     args = parser.parse_args(argv)
 
     data_yaml = resolve_data_yaml(args.dataset) if args.dataset else Path(args.data)
     class_map = load_class_map(args.class_map)
+
+    if args.pred_json:
+        pred_json = Path(args.pred_json).expanduser()
+        if not pred_json.is_file():
+            raise FileNotFoundError(
+                f"Prediction JSON not found: {pred_json}\n"
+                "Generate predictions before evaluating them. For YOLO-World, run:\n"
+                f"  poetry run python scripts/open_vocab_predict.py --framework yolo-world "
+                f"--data {data_yaml} --out {pred_json}"
+            )
 
     if args.model:
         model_path = resolve_model(args.model)
@@ -156,7 +172,11 @@ def main(argv: list[str] | None = None) -> dict[str, Path]:
     latency = None
     if args.model:
         predictor = UltralyticsPredictor(
-            model_path, imgsz=args.imgsz, max_det=args.max_det, device=args.device
+            model_path,
+            imgsz=args.imgsz,
+            max_det=args.max_det,
+            device=args.device,
+            family=args.family,
         )
         predictions, latency = predict_with(predictor, dataset, class_map, progress=print_progress)
     elif args.pred_labels:

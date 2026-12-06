@@ -40,6 +40,7 @@ from adma.evaluator import load_dataset
 DEFAULT_WEIGHTS = {
     "yolo-world": "yolov8s-worldv2.pt",
     "owlv2": "google/owlv2-base-patch16-ensemble",
+    "grounding-dino": "IDEA-Research/grounding-dino-base",
 }
 # Keep low-confidence boxes: AP needs them. The evaluator keeps the top 100 per image.
 DEFAULT_CONF = 0.001
@@ -122,7 +123,209 @@ def owlv2_predictor(weights: str, prompts: list[str], class_names: list[str], de
     return predict
 
 
-PREDICTORS = {"yolo-world": yolo_world_predictor, "owlv2": owlv2_predictor}
+def build_grounding_dino_prompt(prompts: list[str]) -> str:
+    """Build a lowercase, period-separated Grounding DINO prompt."""
+    phrases = [" ".join(prompt.lower().strip().rstrip(".").split()) for prompt in prompts]
+    phrases = [phrase for phrase in phrases if phrase]
+    if not phrases:
+        raise ValueError("Grounding DINO requires at least one text prompt")
+    return ". ".join(phrases) + "."
+
+
+def grounding_dino_to_boxes(raw: dict, prompts: list[str], class_names: list[str]) -> list[dict]:
+    """Convert Grounding DINO post-processed output to ADMA records."""
+    labels = raw.get("text_labels")
+    if labels is None:
+        labels = raw.get("labels")
+    if labels is None:
+        raise KeyError("Grounding DINO output is missing text_labels")
+
+    scores = raw["scores"]
+    boxes = raw["boxes"]
+
+    # Support both PyTorch tensors and ordinary Python lists.
+    if hasattr(labels, "tolist"):
+        labels = labels.tolist()
+    if hasattr(scores, "tolist"):
+        scores = scores.tolist()
+    if hasattr(boxes, "tolist"):
+        boxes = boxes.tolist()
+
+    def normalize(label):
+        return " ".join(str(label).lower().strip().rstrip(".").split())
+
+    prompt_to_class = {
+        normalize(prompt): class_name
+        for prompt, class_name in zip(prompts, class_names, strict=True)
+    }
+
+    predictions = []
+    for label, score, bbox in zip(labels, scores, boxes, strict=True):
+        class_name = prompt_to_class.get(normalize(label))
+        if class_name is None:
+            continue
+
+        predictions.append(
+            {
+                "class": class_name,
+                "confidence": float(score),
+                "bbox": [float(value) for value in bbox],
+            }
+        )
+
+    return predictions
+
+
+def build_grounding_dino_class_prompt(prompt: str) -> str:
+    """Build a natural-language prompt for one ADMA class."""
+    phrase = " ".join(prompt.lower().strip().rstrip(".").split())
+    if not phrase:
+        raise ValueError("Grounding DINO requires a non-empty class prompt")
+    if not phrase.startswith(("a ", "an ", "the ")):
+        phrase = f"a {phrase}"
+    return phrase
+
+
+def grounding_dino_prompt_token_indices(tokenizer, prompt: str):
+    """Return input token IDs and positions belonging to the class phrase."""
+    encoded = tokenizer(prompt, return_offsets_mapping=True)
+    offsets = encoded["offset_mapping"]
+
+    article = next(
+        (prefix for prefix in ("a ", "an ", "the ") if prompt.startswith(prefix)),
+        "",
+    )
+    phrase_start = len(article)
+
+    indices = [
+        index
+        for index, (left, right) in enumerate(offsets)
+        if right > left and right > phrase_start
+    ]
+
+    if not indices:
+        raise ValueError(f"No class tokens found for prompt: {prompt!r}")
+
+    return encoded["input_ids"], indices
+
+
+def grounding_dino_scores_to_boxes(
+    scores, normalized_boxes, class_name: str, image_size: tuple[int, int]
+) -> list[dict]:
+    """Convert class-specific scores and normalized cxcywh boxes to ADMA records."""
+    if hasattr(scores, "detach"):
+        scores = scores.detach()
+    if hasattr(normalized_boxes, "detach"):
+        normalized_boxes = normalized_boxes.detach()
+    if hasattr(scores, "cpu"):
+        scores = scores.cpu()
+    if hasattr(normalized_boxes, "cpu"):
+        normalized_boxes = normalized_boxes.cpu()
+    if hasattr(scores, "tolist"):
+        scores = scores.tolist()
+    if hasattr(normalized_boxes, "tolist"):
+        normalized_boxes = normalized_boxes.tolist()
+
+    if len(scores) != len(normalized_boxes):
+        raise ValueError("Grounding DINO scores and boxes have different lengths")
+
+    width, height = image_size
+    predictions = []
+
+    for score, (cx, cy, box_width, box_height) in zip(scores, normalized_boxes, strict=True):
+        score = float(score)
+        if score < DEFAULT_CONF:
+            continue
+
+        x1 = max(0.0, min(float(width), (cx - box_width / 2) * width))
+        y1 = max(0.0, min(float(height), (cy - box_height / 2) * height))
+        x2 = max(0.0, min(float(width), (cx + box_width / 2) * width))
+        y2 = max(0.0, min(float(height), (cy + box_height / 2) * height))
+
+        if x2 <= x1 or y2 <= y1:
+            continue
+
+        predictions.append(
+            {
+                "class": class_name,
+                "confidence": score,
+                "bbox": [float(x1), float(y1), float(x2), float(y2)],
+            }
+        )
+
+    return predictions
+
+
+def grounding_dino_predictor(
+    weights: str, prompts: list[str], class_names: list[str], device
+) -> Predictor:
+    """Create a Grounding DINO predictor using independent class prompts."""
+    import torch
+    from transformers import AutoModelForZeroShotObjectDetection, AutoProcessor
+
+    model_device = f"cuda:{device}" if str(device).isdigit() else str(device)
+
+    processor = AutoProcessor.from_pretrained(weights)
+    model = AutoModelForZeroShotObjectDetection.from_pretrained(weights).to(model_device)
+    model.eval()
+
+    prepared_prompts = []
+    for prompt, class_name in zip(prompts, class_names, strict=True):
+        text_prompt = build_grounding_dino_class_prompt(prompt)
+        expected_ids, token_indices = grounding_dino_prompt_token_indices(
+            processor.tokenizer, text_prompt
+        )
+        prepared_prompts.append((text_prompt, class_name, expected_ids, token_indices))
+
+    def predict(path: Path) -> list[dict]:
+        with Image.open(path) as opened:
+            image = ImageOps.exif_transpose(opened).convert("RGB")
+
+        predictions = []
+
+        for text_prompt, class_name, expected_ids, token_indices in prepared_prompts:
+            inputs = processor(
+                images=image,
+                text=text_prompt,
+                return_tensors="pt",
+            ).to(model_device)
+
+            actual_ids = inputs.input_ids[0].detach().cpu().tolist()
+            if actual_ids != expected_ids:
+                raise RuntimeError(
+                    f"Tokenization changed for Grounding DINO prompt {text_prompt!r}"
+                )
+
+            with torch.inference_mode():
+                outputs = model(**inputs)
+
+            class_scores = outputs.logits[0].sigmoid()[:, token_indices].amax(dim=1)
+
+            predictions.extend(
+                grounding_dino_scores_to_boxes(
+                    class_scores,
+                    outputs.pred_boxes[0],
+                    class_name,
+                    image.size,
+                )
+            )
+
+            del outputs, inputs
+
+        predictions.sort(
+            key=lambda item: item["confidence"],
+            reverse=True,
+        )
+        return predictions[:100]
+
+    return predict
+
+
+PREDICTORS = {
+    "yolo-world": yolo_world_predictor,
+    "owlv2": owlv2_predictor,
+    "grounding-dino": grounding_dino_predictor,
+}
 
 
 def draw_check(

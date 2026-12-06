@@ -37,7 +37,7 @@ import json
 import os
 import time
 import warnings
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -142,6 +142,8 @@ class EvaluationReport:
     latency: LatencyStats | None = field(default=None)
     per_source: dict[str, dict] = field(default_factory=dict)
     per_size: dict[str, dict] = field(default_factory=dict)
+    exact_count_matches: int = 0
+    exact_count_share: float = 0.0
 
     def to_dict(self) -> dict:
         return {
@@ -164,6 +166,11 @@ class EvaluationReport:
                 "images": self.num_images,
                 "ground_truth": self.num_gt,
                 "predictions": self.num_pred,
+            },
+            "exact_count": {
+                "images": self.num_images,
+                "exact_matches": self.exact_count_matches,
+                "share": self.exact_count_share,
             },
             "latency": asdict(self.latency) if self.latency else None,
             "per_class": [asdict(m) for m in self.per_class],
@@ -334,7 +341,7 @@ def _xywh_to_xyxy(xywh: list[float]) -> tuple[float, float, float, float]:
 
 
 class UltralyticsPredictor:
-    """Predictor for Ultralytics detection weights (YOLOv8, YOLO11, ...)."""
+    """Predictor for Ultralytics YOLO-family and RT-DETR detection weights."""
 
     def __init__(
         self,
@@ -344,11 +351,21 @@ class UltralyticsPredictor:
         imgsz: int = 640,
         max_det: int = 300,
         device: str | None = None,
+        family: str = "yolov8",
     ):
         # Imported here so evaluating saved predictions does not require torch.
-        from ultralytics import YOLO
+        if family == "rtdetr":
+            from ultralytics import RTDETR
 
-        self.model = YOLO(str(weights))
+            model_class = RTDETR
+        elif family in {"yolov8", "yolo11"}:
+            from ultralytics import YOLO
+
+            model_class = YOLO
+        else:
+            raise ValueError("family must be one of: yolov8, yolo11, rtdetr")
+
+        self.model = model_class(str(weights))
         self.names = self.model.names
         self.options = {
             "conf": conf,
@@ -853,6 +870,8 @@ def _report_summary(report: EvaluationReport) -> dict:
         "images": report.num_images,
         "ground_truth": report.num_gt,
         "predictions": report.num_pred,
+        "exact_count_matches": report.exact_count_matches,
+        "exact_count_share": report.exact_count_share,
     }
 
 
@@ -943,6 +962,13 @@ def evaluate(
     else:
         best_f1, best_conf = 0.0, 0.0
 
+    gt_counts = Counter(g.image_id for g in dataset.ground_truth)
+    pred_counts = Counter(p.image_id for p in predictions if p.score >= conf_threshold)
+    exact_count_matches = sum(
+        gt_counts[image_id] == pred_counts[image_id] for image_id in dataset.images
+    )
+    exact_count_share = exact_count_matches / len(dataset.images) if dataset.images else 0.0
+
     labels, matrix = confusion_matrix(dataset, predictions, conf_threshold, iou_threshold)
     report = EvaluationReport(
         per_class=per_class,
@@ -963,6 +989,8 @@ def evaluate(
         num_gt=len(dataset.ground_truth),
         num_pred=len(predictions),
         latency=latency,
+        exact_count_matches=exact_count_matches,
+        exact_count_share=exact_count_share,
     )
     if _compute_breakdowns:
         sources = sorted(
@@ -1105,6 +1133,8 @@ def format_report(report: EvaluationReport, top_confusions: int = 5) -> str:
         f"  P/R/F1 and confusion matrix at confidence >= {report.conf_threshold:g}, "
         f"IoU >= {report.iou_threshold:g}",
         f"  Best mean F1 {report.best_f1:.3f} at confidence {report.best_f1_confidence:.3f}",
+        f"  Exact per-image count: {report.exact_count_matches}/{report.num_images} "
+        f"({report.exact_count_share:.1%})",
     ]
 
     matrix, labels = report.confusion_matrix, report.confusion_labels

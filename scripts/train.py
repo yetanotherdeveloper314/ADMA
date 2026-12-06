@@ -1,8 +1,7 @@
 """
 ADMA -- Training Script
 
-Fine-tunes a YOLOv8 model on a military asset dataset so the model
-learns ONLY military classes and will never predict civilian objects.
+Fine-tunes YOLOv8, YOLO11, or RT-DETR on an ADMA military asset dataset.
 
 Usage:
   python scripts/train.py --dataset military_vehicles --epochs 150 --model-size m
@@ -11,16 +10,18 @@ Usage:
   python scripts/train.py --dataset all --seed 42  (seed defaults to 42)
 """
 
+import json
 import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 import yaml
-from ultralytics import YOLO
+from ultralytics import RTDETR, YOLO
 
 from adma.config import (
     COMBINED_DATA_DIR,
@@ -289,8 +290,17 @@ def train(
     model_size: str = DEFAULT_MODEL_SIZE,
     workers: int = TRAIN_WORKERS,
     seed: int = DEFAULT_TRAIN_SEED,
+    family: str = "yolov8",
 ) -> Path:
-    import mlflow
+    if family not in {"yolov8", "yolo11", "rtdetr"}:
+        raise ValueError("family must be one of: yolov8, yolo11, rtdetr")
+    if family == "rtdetr" and model_size != "l":
+        raise ValueError("The requested ADMA benchmark supports RT-DETR-L only (--model-size l)")
+
+    try:
+        import mlflow
+    except ImportError:
+        mlflow = None
 
     resolved_data_yaml = data_yaml.resolve()
     git_commit = _git_commit()
@@ -298,7 +308,21 @@ def train(
     print("=" * 60)
     print("  MILITARY ASSET DETECTION -- TRAINING")
     print("=" * 60)
-    print(f"  Model       : YOLOv8{model_size}")
+    model_label = (
+        f"RT-DETR-{model_size.upper()}"
+        if family == "rtdetr"
+        else f"YOLO11{model_size}"
+        if family == "yolo11"
+        else f"YOLOv8{model_size}"
+    )
+    base_model = f"rtdetr-{model_size}.pt" if family == "rtdetr" else f"{family}{model_size}.pt"
+    deterministic = family != "rtdetr"
+    amp = family != "rtdetr"
+
+    print(f"  Model       : {model_label}")
+    print(f"  Family      : {family}")
+    print(f"  AMP         : {amp}")
+    print(f"  Deterministic: {deterministic}")
     print(f"  Dataset     : {resolved_data_yaml}")
     print(f"  Output name : {output_name}")
     print(f"  Epochs      : {epochs}")
@@ -308,17 +332,39 @@ def train(
     print(f"  Seed        : {seed}")
     print("=" * 60)
 
-    base_model = f"yolov8{model_size}.pt"
-    model = YOLO(base_model)
+    model_class = RTDETR if family == "rtdetr" else YOLO
+    model = model_class(base_model)
+
+    # MLflow 3 no longer accepts its legacy filesystem store by default. Give
+    # Ultralytics a local SQLite store unless the user selected another URI.
+    previous_tracking_uri = os.environ.get("MLFLOW_TRACKING_URI")
+    if mlflow is not None and previous_tracking_uri is None:
+        tracking_db = Path(RUNS_DIR).resolve() / "mlflow.db"
+        tracking_db.parent.mkdir(parents=True, exist_ok=True)
+        os.environ["MLFLOW_TRACKING_URI"] = f"sqlite:///{tracking_db}"
+
+    mlflow_run_id = None
 
     def log_training_metadata(trainer) -> None:
+        nonlocal mlflow_run_id
+        if mlflow is None:
+            print("[WARN] MLflow is not installed; continuing without run metadata.")
+            return
         if mlflow.active_run() is None:
-            raise RuntimeError("Ultralytics did not start an active MLflow run")
+            print("[WARN] MLflow did not start a run; continuing without run metadata.")
+            return
+        active_run = mlflow.active_run()
+        mlflow_run_id = getattr(getattr(active_run, "info", None), "run_id", None)
         mlflow.log_params(
             {
                 "data_yaml": str(resolved_data_yaml),
                 "seed": seed,
                 "git_commit": git_commit,
+                "family": family,
+                "model_size": model_size,
+                "model_weights": base_model,
+                "deterministic": deterministic,
+                "amp": amp,
             }
         )
 
@@ -326,6 +372,7 @@ def train(
     previous_keep_run_active = os.environ.get("MLFLOW_KEEP_RUN_ACTIVE")
     os.environ["MLFLOW_KEEP_RUN_ACTIVE"] = "True"
 
+    training_started = time.perf_counter()
     try:
         model.train(
             data=str(resolved_data_yaml),
@@ -341,7 +388,17 @@ def train(
             verbose=True,
             workers=workers,
             seed=seed,
+            deterministic=deterministic,
+            amp=amp,
         )
+
+        training_seconds = time.perf_counter() - training_started
+        active_run = mlflow.active_run() if mlflow is not None else None
+        if active_run is not None:
+            mlflow_run_id = (
+                getattr(getattr(active_run, "info", None), "run_id", None) or mlflow_run_id
+            )
+            mlflow.log_params({"training_seconds": round(training_seconds, 3)})
 
         run_best = _find_best_pt(RUNS_DIR, output_name)
 
@@ -349,6 +406,33 @@ def train(
         models_dir.mkdir(parents=True, exist_ok=True)
         dest = models_dir / "best.pt"
         shutil.copy2(str(run_best), str(dest))
+
+        results_csv = run_best.parent.parent / "results.csv"
+        epochs_completed = (
+            max(0, len(results_csv.read_text(encoding="utf-8").splitlines()) - 1)
+            if results_csv.is_file()
+            else None
+        )
+        training_summary = {
+            "family": family,
+            "model": model_label,
+            "model_weights": base_model,
+            "data_yaml": str(resolved_data_yaml),
+            "epochs_requested": epochs,
+            "epochs_completed": epochs_completed,
+            "batch": batch,
+            "imgsz": imgsz,
+            "workers": workers,
+            "seed": seed,
+            "patience": TRAIN_PATIENCE,
+            "deterministic": deterministic,
+            "amp": amp,
+            "training_seconds": round(training_seconds, 3),
+            "mlflow_run_id": mlflow_run_id,
+            "git_commit": git_commit,
+        }
+        summary_path = models_dir / "training_summary.json"
+        summary_path.write_text(json.dumps(training_summary, indent=2) + "\n", encoding="utf-8")
 
         evaluation_dir = Path(RUNS_DIR) / "eval" / output_name
         evaluator_script = Path(__file__).resolve().with_name("evaluator.py")
@@ -360,6 +444,8 @@ def train(
                 str(resolved_data_yaml),
                 "--model",
                 str(run_best.resolve()),
+                "--family",
+                family,
                 "--output-dir",
                 str(evaluation_dir),
             ],
@@ -369,21 +455,33 @@ def train(
         metrics_path = evaluation_dir / "metrics.json"
         if not metrics_path.is_file():
             raise FileNotFoundError(f"Evaluator did not create the expected report: {metrics_path}")
-        mlflow.log_artifact(str(metrics_path), artifact_path="evaluation")
+        if mlflow is not None and mlflow.active_run() is not None:
+            mlflow.log_artifact(str(metrics_path), artifact_path="evaluation")
     finally:
         try:
-            mlflow.end_run()
+            if mlflow is not None and mlflow.active_run() is not None:
+                mlflow.end_run()
         finally:
             if previous_keep_run_active is None:
                 os.environ.pop("MLFLOW_KEEP_RUN_ACTIVE", None)
             else:
                 os.environ["MLFLOW_KEEP_RUN_ACTIVE"] = previous_keep_run_active
+            if previous_tracking_uri is None:
+                os.environ.pop("MLFLOW_TRACKING_URI", None)
+            else:
+                os.environ["MLFLOW_TRACKING_URI"] = previous_tracking_uri
 
     print()
     print("=" * 60)
     print("  TRAINING COMPLETE")
     print("=" * 60)
     print(f"  Model saved to    : {dest.resolve()}")
+    print(f"  Training time     : {training_seconds:.1f} seconds")
+    print(
+        f"  Epochs completed  : {epochs_completed if epochs_completed is not None else 'unknown'}"
+    )
+    print(f"  MLflow run ID     : {mlflow_run_id or 'unavailable'}")
+    print(f"  Training summary  : {summary_path.resolve()}")
     print(f"  Training plots at : {run_best.parent.parent.resolve()}")
     print(f"  Evaluation report : {metrics_path.resolve()}")
     print()
@@ -418,6 +516,12 @@ if __name__ == "__main__":
     group.add_argument("--data", help="Path to a custom data.yaml file")
 
     parser.add_argument("--name", help="Custom model output name")
+    parser.add_argument(
+        "--family",
+        choices=["yolov8", "yolo11", "rtdetr"],
+        default="yolov8",
+        help="Detector family (default: yolov8; RT-DETR supports size l in this benchmark)",
+    )
     parser.add_argument("--epochs", type=int, default=TRAIN_EPOCHS)
     parser.add_argument("--batch", type=int, default=TRAIN_BATCH_SIZE)
     parser.add_argument("--imgsz", type=int, default=TRAIN_IMAGE_SIZE)
@@ -432,7 +536,7 @@ if __name__ == "__main__":
         "--model-size",
         default=DEFAULT_MODEL_SIZE,
         choices=["n", "s", "m", "l", "x"],
-        help="YOLOv8 size: n(ano) s(mall) m(edium) l(arge) x(tra-large)",
+        help="Model size: n(ano), s(mall), m(edium), l(arge), x(tra-large); RT-DETR uses l",
     )
     args = parser.parse_args()
 
@@ -454,4 +558,5 @@ if __name__ == "__main__":
         args.model_size,
         args.workers,
         args.seed,
+        args.family,
     )
