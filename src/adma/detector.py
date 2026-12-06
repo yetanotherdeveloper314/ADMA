@@ -53,14 +53,22 @@ class MilitaryAssetDetector:
         self.confidence = confidence
         self.class_names = self.model.names
 
-    def detect(self, image_source, confidence: float | None = None) -> dict:
+    def detect(
+        self,
+        image_source,
+        confidence: float | None = None,
+        device: str | int | None = None,
+    ) -> dict:
         """Run military asset detection on a single image.
 
         Returns dict with keys: detections, annotated_image (numpy BGR),
         summary (str), and counts (dict).
         """
         conf = confidence if confidence is not None else self.confidence
-        results = self.model(image_source, conf=conf, verbose=False)[0]
+        inference_options = {"conf": conf, "verbose": False}
+        if device is not None:
+            inference_options["device"] = device
+        results = self.model(image_source, **inference_options)[0]
 
         detections = []
         for box in results.boxes:
