@@ -266,4 +266,104 @@ Four datasets are registered and downloaded from [Roboflow](https://roboflow.com
 Labels are normalized across datasets by `LABEL_MAP` in `src/adma/datasets.py` into these classes (`TARGET_CLASSES`, in class-id order):
 `drone`, `military_aircraft`, `military_helicopter`, `military_truck`, `missile`, `missile_launcher`, `tank`, `warship`
 
-Labels mapped to `None` (for example `person`, `Weapons`) are dropped. `military_vehicles` is excluded from the combined split (`COMBINED_DATASET_EXCLUSIONS`) because its generic `Vehicle` class can't be mapped without relabeling.
+Labels mapped to `None` (for example `person`, `Weapons`) are dropped. `military_vehicles` is excluded from the combined split (`COMBINED_DATASET_EXCLUSIONS`) because its generic `Vehicle` class can't be mapped without relabeling
+
+## API
+
+ADMA provides a FastAPI backend that exposes military asset detection through JSON endpoints. The model is loaded once at application startup, allowing the frontend and other clients to communicate with the backend independently of the Gradio interface.
+
+### Starting the API
+
+The API uses `baseline_v1` by default and searches the `models/` directory for trained model checkpoints (`best.pt`). Runtime evaluation and calibration files are read from `runs/`.
+
+From the project root, start the server:
+
+```bash
+poetry run uvicorn adma.api.app:app --host 0.0.0.0 --port 8000
+```
+
+The default model and directories can be overridden using environment variables:
+
+```bash
+export ADMA_API_DEFAULT_MODEL=baseline_v1
+export ADMA_MODELS_DIR=/path/to/models
+export ADMA_RUNS_DIR=/path/to/runs
+```
+
+To select a specific inference device, set `ADMA_API_DEVICE` to `0` for the first GPU or `cpu` for CPU inference.
+
+Swagger UI documentation is available at:
+
+`http://localhost:8000/docs`
+
+### Endpoints
+
+| Method | Endpoint | Description |
+|---|---|---|
+| GET | `/api/health` | API health and loaded model status |
+| GET | `/api/models` | Available models and evaluation metrics |
+| POST | `/api/detect` | Detect military assets in an uploaded image |
+| POST | `/api/jobs/video` | Video processing placeholder |
+| GET | `/api/jobs/{job_id}` | Video job status placeholder |
+| GET | `/api/jobs/{job_id}/video` | Processed video placeholder |
+
+### Image Detection Example
+
+Request:
+
+```bash
+curl -X POST http://localhost:8000/api/detect \
+  -F "image=@image.jpg" \
+  -F "model_name=baseline_v1"
+```
+
+Example response:
+
+```json
+{
+  "model": "baseline_v1",
+  "image_size": {
+    "width": 640,
+    "height": 640
+  },
+  "detections": [
+    {
+      "class": "military_aircraft",
+      "confidence": 0.7631,
+      "calibrated_probability": null,
+      "bbox": [0.2, 187.2, 638.0, 567.3]
+    }
+  ],
+  "processing_time_ms": 10.821
+}
+```
+
+The complete response also includes per-class object counts and associated count estimates when available.
+
+### API Performance Benchmark
+
+The FastAPI backend was benchmarked using `baseline_v1` on the `combined_v1` validation dataset.
+
+**Benchmark configuration:**
+- GPU: NVIDIA RTX PRO 5000 Blackwell
+- CPU: AMD Ryzen 9 9950X3D 16-Core Processor
+- Model: `baseline_v1`
+- Images sampled: 20
+- Available validation images: 1,267
+- Warm-up requests: 3 per device (excluded)
+- Measured requests: 40 per device
+
+**Results:**
+
+| Metric | GPU | CPU |
+|---|---:|---:|
+| API processing mean | 5.594 ms | 64.710 ms |
+| API processing median | 4.786 ms | 67.700 ms |
+| API processing P95 | 14.819 ms | 78.899 ms |
+| Client round-trip mean | 6.312 ms | 66.042 ms |
+| Client round-trip median | 5.520 ms | 69.098 ms |
+| Client round-trip P95 | 15.727 ms | 80.263 ms |
+
+GPU inference achieved approximately **11.57× lower mean API processing latency** than CPU inference.
+
+API processing time is measured by the server's `processing_time_ms` field. Client round-trip time is measured separately by the benchmark client.
