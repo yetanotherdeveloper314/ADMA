@@ -20,6 +20,7 @@ from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps, UnidentifiedImageError
 from starlette.concurrency import run_in_threadpool
 
@@ -228,10 +229,19 @@ def _model_info(name: str, runtime: LoadedModel) -> ModelInfo:
             elif split == "test" and test is None:
                 test = _score_from_payload(report)
 
+    training_data = metadata.get("training_data")
+    if isinstance(training_data, str):
+        training_data = [training_data]
+    if not isinstance(training_data, list) or not all(
+        isinstance(item, str) for item in training_data
+    ):
+        training_data = None
+
     return ModelInfo(
         name=name,
         validation=validation,
         test=test,
+        training_data=training_data,
         license=metadata.get("license"),
     )
 
@@ -556,6 +566,22 @@ def create_app(
     async def get_video_result(job_id: str):
         del job_id
         raise _error(501, "not_implemented", "Processed video retrieval is not implemented yet.")
+
+    # Keep unknown API paths as JSON 404s instead of letting the SPA fallback
+    # return index.html for an invalid /api/... request.
+    @application.get("/api/{api_path:path}", include_in_schema=False)
+    async def api_not_found(api_path: str):
+        del api_path
+        raise _error(404, "not_found", "API endpoint not found.")
+
+    # In production, serve the Vite build from the same origin as the API.
+    frontend_dist = Path(__file__).resolve().parents[3] / "web" / "dist"
+    if frontend_dist.is_dir():
+        application.mount(
+            "/",
+            StaticFiles(directory=frontend_dist, html=True),
+            name="frontend",
+        )
 
     return application
 

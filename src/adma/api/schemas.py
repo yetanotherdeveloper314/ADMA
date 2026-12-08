@@ -29,6 +29,7 @@ class ModelInfo(BaseModel):
     name: str
     validation: ModelScores | None = None
     test: ModelScores | None = None
+    training_data: str | list[str] | None = None
     license: str | None = None
 
 

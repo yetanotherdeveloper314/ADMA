@@ -83,6 +83,7 @@ def test_models(client):
     assert result["models"][0]["validation"] is None
     assert result["models"][0]["test"] is None
     assert result["models"][0]["license"] is None
+    assert result["models"][0]["training_data"] is None
 
 
 def test_detect_valid_image(client):
