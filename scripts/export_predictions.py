@@ -110,11 +110,7 @@ def main() -> None:
     output.write_text(json.dumps(records, indent=2) + "\n", encoding="utf-8")
 
     mean_seconds = statistics.mean(timings)
-    p95_seconds = (
-        statistics.quantiles(timings, n=20)[-1]
-        if len(timings) > 1
-        else timings[0]
-    )
+    p95_seconds = statistics.quantiles(timings, n=20)[-1] if len(timings) > 1 else timings[0]
 
     latency = {
         "model": str(weights.resolve()),
