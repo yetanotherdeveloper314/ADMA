@@ -1,0 +1,156 @@
+{
+  "model": "baseline_v1",
+  "split": "val",
+  "seed": 42,
+  "settings": {
+    "prediction_confidence_threshold": 0.05,
+    "detector_nms_iou": 0.7,
+    "matching_iou_threshold": 0.5,
+    "image_size": 640,
+    "max_detections_per_image": 100,
+    "ece_bins": 10,
+    "minimum_class_fit_predictions": 50
+  },
+  "images": {
+    "validation": 1267,
+    "fit": 633,
+    "heldout": 634
+  },
+  "predictions": {
+    "total": 2182,
+    "fit": 1076,
+    "heldout": 1106
+  },
+  "latency": {
+    "images": 1267,
+    "mean_ms": 22.165928124733146,
+    "median_ms": 20.71382920257747,
+    "p95_ms": 41.23523214366287,
+    "fps": 45.11428505825487
+  },
+  "ece_10_bins": [
+    {
+      "class": "drone",
+      "predictions": 51,
+      "true_positives": 23,
+      "ece_before": 0.16612466446617072,
+      "ece_after": 0.08091688024399116
+    },
+    {
+      "class": "military_aircraft",
+      "predictions": 230,
+      "true_positives": 180,
+      "ece_before": 0.07485080160524535,
+      "ece_after": 0.029090381450814717
+    },
+    {
+      "class": "military_helicopter",
+      "predictions": 28,
+      "true_positives": 17,
+      "ece_before": 0.193103686374213,
+      "ece_after": 0.1151682300961336
+    },
+    {
+      "class": "military_truck",
+      "predictions": 28,
+      "true_positives": 6,
+      "ece_before": 0.10243248846381901,
+      "ece_after": 0.0881760990251721
+    },
+    {
+      "class": "missile",
+      "predictions": 57,
+      "true_positives": 3,
+      "ece_before": 0.16083761311152525,
+      "ece_after": 0.15202610748444828
+    },
+    {
+      "class": "missile_launcher",
+      "predictions": 32,
+      "true_positives": 5,
+      "ece_before": 0.28441074152942747,
+      "ece_after": 0.08496063732045107
+    },
+    {
+      "class": "tank",
+      "predictions": 649,
+      "true_positives": 473,
+      "ece_before": 0.07874026360171052,
+      "ece_after": 0.03995238998703337
+    },
+    {
+      "class": "warship",
+      "predictions": 31,
+      "true_positives": 22,
+      "ece_before": 0.1111319172045877,
+      "ece_after": 0.09806783428943437
+    },
+    {
+      "class": "OVERALL",
+      "predictions": 1106,
+      "true_positives": 729,
+      "ece_before": 0.0543004455681466,
+      "ece_after": 0.02625932138280694
+    }
+  ],
+  "count_interval_coverage": {
+    "nominal_coverage": 0.9,
+    "image_class_pairs": 5072,
+    "covered_image_class_pairs": 5019,
+    "image_class_pair_coverage": 0.9895504731861199,
+    "images": 634,
+    "images_with_all_class_counts_covered": 586,
+    "all_class_image_coverage": 0.9242902208201893,
+    "per_class": {
+      "drone": {
+        "image_class_pairs": 634,
+        "covered": 625,
+        "coverage": 0.9858044164037855
+      },
+      "military_aircraft": {
+        "image_class_pairs": 634,
+        "covered": 621,
+        "coverage": 0.9794952681388013
+      },
+      "military_helicopter": {
+        "image_class_pairs": 634,
+        "covered": 633,
+        "coverage": 0.998422712933754
+      },
+      "military_truck": {
+        "image_class_pairs": 634,
+        "covered": 633,
+        "coverage": 0.998422712933754
+      },
+      "missile": {
+        "image_class_pairs": 634,
+        "covered": 633,
+        "coverage": 0.998422712933754
+      },
+      "missile_launcher": {
+        "image_class_pairs": 634,
+        "covered": 632,
+        "coverage": 0.9968454258675079
+      },
+      "tank": {
+        "image_class_pairs": 634,
+        "covered": 609,
+        "coverage": 0.9605678233438486
+      },
+      "warship": {
+        "image_class_pairs": 634,
+        "covered": 633,
+        "coverage": 0.998422712933754
+      }
+    },
+    "interval_method": "equal-tailed exact Poisson-binomial",
+    "assumption": "independent Bernoulli outcomes for predicted boxes"
+  },
+  "artifacts": {
+    "calibration": "/home/ra-kabir/Projects/ADMA/models/baseline_v1/calibration.json",
+    "predictions": "runs/calibration/baseline_v1/val_predictions_conf0.05.json",
+    "ece_csv": "runs/calibration/baseline_v1/ece.csv",
+    "reliability_chart": "runs/calibration/baseline_v1/reliability.png",
+    "count_estimates_csv": "runs/calibration/baseline_v1/count_estimates.csv"
+  }
+}
