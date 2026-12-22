@@ -137,13 +137,13 @@ def train(args) -> Path:
     print("  Dataset format : roboflow COCO")
     print(f"  Resolution     : {model.model_config.resolution}")
     print("  Epoch limit    : 100")
-    print("  Batch size     : auto")
+    print(f"  Batch size     : {args.batch_size}")
     print("  Effective batch target: 16")
     print("  Learning rate  : 0.0001")
     print("  Early stopping : patience 15")
     print("  Skip best      : 5 initial epochs")
     print("  Workers        : 8")
-    print("  Seed           : 42")
+    print(f"  Seed           : {args.seed}")
     print("  Test evaluation: disabled")
     print("=" * 65)
 
@@ -156,14 +156,14 @@ def train(args) -> Path:
         class_names=class_names,
         output_dir=str(output_dir),
         epochs=100,
-        batch_size="auto",
+        batch_size=args.batch_size,
         auto_batch_target_effective=16,
         lr=1e-4,
         early_stopping=True,
         early_stopping_patience=15,
         skip_best_epochs=5,
         num_workers=8,
-        seed=42,
+        seed=args.seed,
         tensorboard=False,
         wandb=False,
         mlflow=False,
@@ -206,7 +206,7 @@ def train(args) -> Path:
         "checkpoint": str(saved_checkpoint),
         "epochs_requested": 100,
         "epochs_completed": actual_epochs(output_dir),
-        "batch_size_requested": "auto",
+        "batch_size_requested": args.batch_size,
         "auto_batch_target_effective": 16,
         "resolved_batch_size": (
             nested_value(resolved_config, "batch_size") if resolved_config else None
@@ -219,7 +219,7 @@ def train(args) -> Path:
         "early_stopping_patience": 15,
         "skip_best_epochs": 5,
         "num_workers": 8,
-        "seed": 42,
+        "seed": args.seed,
         "dataset_file": "roboflow",
         "run_test": False,
         "training_seconds": round(training_seconds, 3),
@@ -263,7 +263,13 @@ def main() -> None:
         "--model-dir",
         default="models/rfdetr_base",
     )
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--batch-size", type=int, default=17)
     args = parser.parse_args()
+
+    if args.batch_size < 1:
+        parser.error("--batch-size must be at least 1")
+
     train(args)
 
 
