@@ -384,6 +384,43 @@ class UltralyticsPredictor:
         ]
 
 
+class RFDETRPredictor:
+    """Predictor for fine-tuned Roboflow RF-DETR checkpoints."""
+
+    def __init__(self, weights: str | Path, conf: float = 0.001, **_options):
+        from rfdetr.detr import RFDETR
+
+        model = RFDETR.from_checkpoint(str(weights))
+        self.predictor = model.inference(compile=False)
+        self.names = model.class_names
+        self.conf = conf
+
+    def __call__(self, image_path: Path) -> list[dict]:
+        from PIL import Image
+
+        detections = self.predictor.predict(
+            Image.open(image_path).convert("RGB"), threshold=self.conf, include_source_image=False
+        )
+        result = []
+        for class_id, score, bbox, name in zip(
+            detections.class_id,
+            detections.confidence,
+            detections.xyxy,
+            detections.data["class_name"],
+            strict=True,
+        ):
+            if int(class_id) >= len(self.names) or str(name) == "__background__":
+                continue
+            result.append(
+                {
+                    "class": self.names[int(class_id)],
+                    "confidence": float(score),
+                    "bbox": bbox.tolist(),
+                }
+            )
+        return result
+
+
 def predict_with(
     predictor: Predictor,
     dataset: EvalDataset,

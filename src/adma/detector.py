@@ -21,7 +21,7 @@ def discover_models() -> dict[str, Path]:
     mdir = Path(MODELS_DIR)
     if not mdir.exists():
         return models
-    for pt in sorted(mdir.rglob("best.pt")):
+    for pt in sorted([*mdir.rglob("best.pt"), *mdir.rglob("checkpoint_best_total.pth")]):
         models[pt.parent.name] = pt
     return models
 
@@ -49,9 +49,16 @@ class MilitaryAssetDetector:
                 "Train one first:\n"
                 "  python scripts/train.py --dataset <name> --epochs 100"
             )
-        self.model = YOLO(str(path))
+        self.is_rfdetr = path.suffix == ".pth"
+        if self.is_rfdetr:
+            from rfdetr.detr import RFDETR
+
+            self.model = RFDETR.from_checkpoint(str(path)).inference(compile=False)
+            self.class_names = self.model.class_names
+        else:
+            self.model = YOLO(str(path))
+            self.class_names = self.model.names
         self.confidence = confidence
-        self.class_names = self.model.names
 
     def detect(
         self,
@@ -65,6 +72,37 @@ class MilitaryAssetDetector:
         summary (str), and counts (dict).
         """
         conf = confidence if confidence is not None else self.confidence
+        if self.is_rfdetr:
+            from PIL import Image
+
+            rgb = cv2.cvtColor(image_source, cv2.COLOR_BGR2RGB)
+            detections_raw = self.model.predict(
+                Image.fromarray(rgb), threshold=conf, include_source_image=False
+            )
+            detections = []
+            for class_id, score, bbox, name in zip(
+                detections_raw.class_id,
+                detections_raw.confidence,
+                detections_raw.xyxy,
+                detections_raw.data["class_name"],
+                strict=True,
+            ):
+                if str(name) == "__background__" or int(class_id) >= len(self.class_names):
+                    continue
+                detections.append(
+                    {
+                        "class": self.class_names[int(class_id)],
+                        "confidence": round(float(score), 4),
+                        "bbox": [round(float(v), 1) for v in bbox],
+                    }
+                )
+            counts = self._count_by_class(detections)
+            return {
+                "detections": detections,
+                "annotated_image": self._draw_boxes(image_source, detections),
+                "summary": self._build_summary(detections, counts),
+                "counts": counts,
+            }
         inference_options = {"conf": conf, "verbose": False}
         if device is not None:
             inference_options["device"] = device

@@ -487,7 +487,7 @@ def train(
     print()
     print("  Next steps:")
     print(f"    python scripts/test_detection.py --image YOUR_IMAGE.jpg --model {output_name}")
-    print(f"    python -m adma.app   (select '{output_name}' from the dropdown)")
+    print(f"    poetry run uvicorn adma.api.app:app --host 0.0.0.0 --port 8000")
     print("=" * 60)
 
     return dest

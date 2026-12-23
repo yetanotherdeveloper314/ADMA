@@ -618,10 +618,6 @@ function App() {
                           onChange={(event) => setThreshold(Number(event.target.value))}
                         />
                         <div className="range-labels"><span>0.05 · More boxes</span><span>0.99 · Fewer boxes</span></div>
-                        <p>
-                          Filters boxes in this browser only. Uses calibrated probability when available;
-                          otherwise it uses the detector confidence score. No new API request is made.
-                        </p>
                       </div>
 
                       {visibleDetections.length > 0 && (
@@ -661,10 +657,6 @@ function App() {
                           </tbody>
                         </table>
                       </div>
-                      <p className="table-note">
-                        “Boxes shown” reflects the current slider. Expected counts and 90% intervals are supplied by the API
-                        and are available only when calibrated probabilities are configured for that class.
-                      </p>
                       {!hasCalibratedScores && (
                         <div className="notice-box">
                           <Icon name="info" size={17} />
@@ -698,24 +690,25 @@ function App() {
                         <span>Selected checkpoint</span>
                         <strong>{selectedModelInfo.name}</strong>
                       </div>
-                      <div className="model-scores">
-                        {renderScoreCard('Validation scores', selectedModelInfo.validation)}
-                        {renderScoreCard('Test scores', selectedModelInfo.test)}
-                      </div>
-                      <div className="metadata-list">
-                        <div className="metadata-item">
-                          <span>Training data</span>
-                          {formatTrainingData(selectedModelInfo.training_data).length > 0 ? (
-                            <div className="metadata-tags">
-                              {formatTrainingData(selectedModelInfo.training_data).map((item) => <span key={item}>{item}</span>)}
+                      
+                      {(formatTrainingData(selectedModelInfo.training_data).length > 0 || selectedModelInfo.license) && (
+                        <div className="metadata-list">
+                          {formatTrainingData(selectedModelInfo.training_data).length > 0 && (
+                            <div className="metadata-item">
+                              <span>Training data</span>
+                              <div className="metadata-tags">
+                                {formatTrainingData(selectedModelInfo.training_data).map((item) => <span key={item}>{item}</span>)}
+                              </div>
                             </div>
-                          ) : <strong className="muted-value">Not recorded by API</strong>}
+                          )}
+                          {selectedModelInfo.license && (
+                            <div className="metadata-item">
+                              <span>License</span>
+                              <strong>{selectedModelInfo.license}</strong>
+                            </div>
+                          )}
                         </div>
-                        <div className="metadata-item">
-                          <span>License</span>
-                          <strong>{selectedModelInfo.license || 'Not recorded by API'}</strong>
-                        </div>
-                      </div>
+                      )}
                     </>
                   ) : (
                     <div className="model-unavailable">
