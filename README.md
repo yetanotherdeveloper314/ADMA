@@ -155,6 +155,8 @@ poetry run uvicorn adma.api.app:app --host 0.0.0.0 --port 8000
 
 Build the frontend with `cd web && npm ci && npm run build`, then open the API at [http://localhost:8000](http://localhost:8000). API docs are at `/docs`.
 
+For the full steps, including where the RF-DETR model files go and which model to select, see [docs/run-locally.md](docs/run-locally.md).
+
 ### 9. Test on a single image (CLI)
 
 ```bash
