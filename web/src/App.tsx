@@ -690,7 +690,14 @@ function App() {
                         <span>Selected checkpoint</span>
                         <strong>{selectedModelInfo.name}</strong>
                       </div>
-                      
+
+                      {(selectedModelInfo.validation || selectedModelInfo.test) && (
+                        <div className="model-scores">
+                          {renderScoreCard('Validation scores', selectedModelInfo.validation)}
+                          {renderScoreCard('Test scores', selectedModelInfo.test)}
+                        </div>
+                      )}
+
                       {(formatTrainingData(selectedModelInfo.training_data).length > 0 || selectedModelInfo.license) && (
                         <div className="metadata-list">
                           {formatTrainingData(selectedModelInfo.training_data).length > 0 && (
