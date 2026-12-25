@@ -150,10 +150,10 @@ and open the address it prints. Commit your changes before a real training run, 
 ### 8. Launch the web app
 
 ```bash
-poetry run python -m adma.app
+poetry run uvicorn adma.api.app:app --host 0.0.0.0 --port 8000
 ```
 
-Open [http://localhost:7860](http://localhost:7860) in your browser.
+Build the frontend with `cd web && npm ci && npm run build`, then open the API at [http://localhost:8000](http://localhost:8000). API docs are at `/docs`.
 
 ### 9. Test on a single image (CLI)
 
@@ -274,7 +274,7 @@ ADMA provides a FastAPI backend that exposes military asset detection through JS
 
 ### Starting the API
 
-The API uses `baseline_v1` by default and searches the `models/` directory for trained model checkpoints (`best.pt`). Runtime evaluation and calibration files are read from `runs/`.
+The API uses `rfdetr_base` by default. It discovers RF-DETR `checkpoint_best_total.pth` and Ultralytics `best.pt` checkpoints under `models/`; calibration is loaded from the selected model directory.
 
 From the project root, start the server:
 
@@ -285,7 +285,7 @@ poetry run uvicorn adma.api.app:app --host 0.0.0.0 --port 8000
 The default model and directories can be overridden using environment variables:
 
 ```bash
-export ADMA_API_DEFAULT_MODEL=baseline_v1
+export ADMA_API_DEFAULT_MODEL=rfdetr_base
 export ADMA_MODELS_DIR=/path/to/models
 export ADMA_RUNS_DIR=/path/to/runs
 ```

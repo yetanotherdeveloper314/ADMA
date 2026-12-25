@@ -19,6 +19,7 @@ from sklearn.isotonic import IsotonicRegression
 
 from adma.calibration import calibrate_score, estimate_count, load_calibration
 from adma.evaluator import (
+    RFDETRPredictor,
     UltralyticsPredictor,
     box_iou,
     image_size,
@@ -359,7 +360,9 @@ def main() -> None:
         type=Path,
         default=Path("runs/calibration/baseline_v1"),
     )
-    parser.add_argument("--family", choices=("yolov8", "yolo11", "rtdetr"), default="yolov8")
+    parser.add_argument(
+        "--family", choices=("yolov8", "yolo11", "rtdetr", "rfdetr"), default="yolov8"
+    )
     parser.add_argument("--device", default=None)
     parser.add_argument("--conf", type=float, default=0.05)
     parser.add_argument("--iou", type=float, default=0.7, help="Detector NMS IoU threshold.")
@@ -399,7 +402,8 @@ def main() -> None:
     print(f"Classes: {len(dataset.class_names)}")
     print(f"Running {args.model_name} at confidence {args.conf:.3f}...")
 
-    predictor = UltralyticsPredictor(
+    predictor_class = RFDETRPredictor if args.family == "rfdetr" else UltralyticsPredictor
+    predictor = predictor_class(
         weights=weights_path,
         conf=args.conf,
         iou=args.iou,

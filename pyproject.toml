@@ -9,7 +9,6 @@ packages = [{include = "adma", from = "src"}]
 [tool.poetry.dependencies]
 python = "^3.12"
 ultralytics = ">=8.0.0"
-gradio = ">=4.0.0"
 Pillow = ">=10.0.0"
 numpy = ">=1.24.0"
 pyyaml = ">=6.0"
@@ -41,7 +40,6 @@ transformers = "^5.22.1"
 rfdetr = {version = "1.12.1", extras = ["train"]}
 
 [tool.poetry.scripts]
-adma-app = "adma.app:main"
 
 [build-system]
 requires = ["poetry-core"]

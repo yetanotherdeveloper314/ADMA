@@ -35,6 +35,7 @@ from adma.api.schemas import (
     ModelScores,
     ModelsResponse,
 )
+from adma.calibration import calibrate_score
 from adma.config import RUNS_DIR
 from adma.detector import MilitaryAssetDetector, discover_models
 
@@ -94,7 +95,12 @@ def _load_calibration(
 
     for candidate in candidates:
         data = _read_json(candidate)
-        if not data or data.get("method") != "platt":
+        if not data:
+            continue
+
+        if data.get("schema_version") == 1 and "shared" in data:
+            return {"method": "isotonic", "data": data}
+        if data.get("method") != "platt":
             continue
 
         classes = data.get("classes")
@@ -127,6 +133,9 @@ def _calibrated_probability(
 ) -> float | None:
     if not calibration:
         return None
+
+    if calibration.get("method") == "isotonic":
+        return calibrate_score(confidence, class_name, calibration["data"])
 
     params = calibration.get("classes", {}).get(class_name)
     if not params:
@@ -295,7 +304,11 @@ def _make_detection_response(
         probabilities = by_class.get(class_name, [])
         observed_count = len(probabilities)
 
-        if runtime.calibration and class_name in runtime.calibration["classes"]:
+        calibrated_class = bool(runtime.calibration) and (
+            runtime.calibration.get("method") == "isotonic"
+            or class_name in runtime.calibration.get("classes", {})
+        )
+        if calibrated_class:
             # A count estimate is available only if every returned box has a
             # calibrated probability for this class.
             if all(probability is not None for probability in probabilities):
